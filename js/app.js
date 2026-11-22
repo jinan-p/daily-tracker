@@ -821,11 +821,14 @@ function reconcileCalEvents(timeline, calEvents) {
   }
 
   // ② 新しい予定を追加（未配置のものだけ）
+  //    ジナンが手で消した回（CAL_HIDDEN の印）は足し直さない。
   const existingIds = new Set(
     timeline.filter(item => item.itemType === 'calendar').map(item => item.itemId),
   );
+  const hidden = getHiddenCalEvents();
   for (const event of calEvents) {
     if (existingIds.has(event.id)) continue;
+    if (hidden[event.id]) continue;
     const slot = roundToSlot(event.time);
     if (!slot) continue;
     timeline.push({ itemType: 'calendar', itemId: event.id, timeSlot: slot, title: event.title });
@@ -1209,9 +1212,73 @@ function renderTlItem(item, date) {
 function removeTimelineItem(itemId, slot, date) {
   const tl  = date === State.today ? State.todayTimeline : State.tomorrowTimeline;
   const idx = tl.findIndex(item => item.itemId === itemId && item.timeSlot === slot);
-  if (idx !== -1) tl.splice(idx, 1);
+  const removed = idx !== -1 ? tl.splice(idx, 1)[0] : null;
   renderAll();
   scheduleSave(date);
+  if (removed && removed.itemType === 'calendar') hideCalEventAfterRemove(removed, date);
+}
+
+// ============================================================
+// 手で消したカレンダー予定を、次の取得で足し直さない（回ごと）
+// ・印は localStorage だけに置く。シートには書かない（本体データに触れない）
+// ・印が無くなっても「予定がまた出てくる」だけで、何も消えない
+// ・消した直後の数秒間は「元に戻す」で点数ごと元の位置へ戻せる
+// ============================================================
+function getHiddenCalEvents() {
+  try {
+    const obj = JSON.parse(Store.get(CONFIG.LS.CAL_HIDDEN) || '{}');
+    return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function setHiddenCalEvents(obj) {
+  Store.set(CONFIG.LS.CAL_HIDDEN, JSON.stringify(obj));
+}
+
+function hideCalEventAfterRemove(removed, date) {
+  const hidden = getHiddenCalEvents();
+  hidden[removed.itemId] = { date, title: removed.title || '', hiddenAt: new Date().toISOString() };
+  setHiddenCalEvents(hidden);
+
+  showUndoToast(`「${removed.title || '予定'}」を外しました（カレンダーから戻しません）`, () => {
+    const h = getHiddenCalEvents();
+    delete h[removed.itemId];
+    setHiddenCalEvents(h);
+    // 表示中の日なら、点数・時間もそのままに元へ戻す（同じ予定がすでにあれば足さない）
+    if (date === State.today || date === State.tomorrow) {
+      const tl = date === State.today ? State.todayTimeline : State.tomorrowTimeline;
+      if (!tl.some(i => i.itemType === 'calendar' && i.itemId === removed.itemId)) {
+        tl.push({ ...removed });
+        renderAll();
+        scheduleSave(date);
+      }
+    }
+    showToast('元に戻しました');
+  });
+}
+
+// 「元に戻す」ボタン付きのお知らせ（6秒で消える）
+function showUndoToast(msg, onUndo) {
+  const toast = document.getElementById('toast');
+  toast.textContent = '';
+  const text = document.createElement('span');
+  text.textContent = msg;
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'toast-undo';
+  btn.textContent = '元に戻す';
+  btn.addEventListener('click', () => {
+    clearTimeout(showToast._timer);
+    toast.classList.add('hidden');
+    onUndo();
+  }, { once: true });
+  toast.append(text, btn);
+  toast.className = 'toast success';
+  toast.classList.remove('hidden');
+  clearTimeout(showToast._timer);
+  showToast._timer = setTimeout(() => toast.classList.add('hidden'), 6000);
 }
 
 // ============================================================
@@ -1310,9 +1377,10 @@ function onPanelDrop(e) {
   if (fromDate !== 'unplaced') {
     const tl  = fromDate === State.today ? State.todayTimeline : State.tomorrowTimeline;
     const idx = tl.findIndex(item => item.itemId === itemId && item.timeSlot === fromSlot);
-    if (idx !== -1) tl.splice(idx, 1);
+    const removed = idx !== -1 ? tl.splice(idx, 1)[0] : null;
     renderAll();
     scheduleSave(fromDate);
+    if (removed && removed.itemType === 'calendar') hideCalEventAfterRemove(removed, fromDate);
   }
   State.dragging = null;
 }

@@ -44,6 +44,9 @@ const CONFIG = {
     MIGRATED_V8:  'dt_migrated_v8',
     MIGRATED_V9:  'dt_migrated_v9',
     BACKUP_HEADER_FIXED: 'dt_backup_header_fixed',
+    // タイムラインから手で消したカレンダー予定（回ごと）。次の取得で足し直さないための印。
+    // 印を消しても予定が「また出てくる」だけで、データは消えない（安全側）。
+    CAL_HIDDEN:   'dt_cal_hidden',
     ROUTINES:     'dt_routines',
     TL_PREFIX:    'dt_tl_',
   },
