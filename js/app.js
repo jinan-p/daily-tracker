@@ -1577,11 +1577,12 @@ function closeScorePicker() {
 function openManualTaskModal(slot, date) {
   document.getElementById('manualTaskSlot').value  = slot;
   document.getElementById('manualTaskDate').value  = date;
-  document.getElementById('manualTaskTitle').value = '';
+  const titleInput = document.getElementById('manualTaskTitle');
+  titleInput.value = '';
   const label = `${colLabel(date, State.actualToday)} ${slot}`;
   document.getElementById('manualTaskSlotLabel').textContent = label;
   openModal('manualTaskModal');
-  setTimeout(() => document.getElementById('manualTaskTitle').focus(), 50);
+  titleInput.focus();
 }
 
 function addManualTask() {
@@ -2007,10 +2008,37 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btnSaveRoutine').addEventListener('click', saveRoutine);
 
   // 手動タスクモーダル
+  const manualTaskModal = document.getElementById('manualTaskModal');
+  const manualTaskForm = document.getElementById('manualTaskForm');
+  const manualTaskTitle = document.getElementById('manualTaskTitle');
+  let composingTitle = false;
+  let confirmingTitle = false;
+  const isEnterKey = e => e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter';
+
   document.getElementById('btnCancelManualTask').addEventListener('click', () => closeModal('manualTaskModal'));
-  document.getElementById('btnSaveManualTask').addEventListener('click', addManualTask);
-  document.getElementById('manualTaskTitle').addEventListener('keydown', e => {
-    if (e.key === 'Enter') addManualTask();
+  manualTaskForm.addEventListener('submit', e => {
+    e.preventDefault();
+    if (!composingTitle && !confirmingTitle && !manualTaskModal.classList.contains('hidden')) {
+      addManualTask();
+    }
+  });
+
+  manualTaskTitle.addEventListener('compositionstart', () => { composingTitle = true; });
+  manualTaskTitle.addEventListener('compositionend', () => { composingTitle = false; });
+  manualTaskTitle.addEventListener('blur', () => {
+    composingTitle = false;
+    confirmingTitle = false;
+  });
+  manualTaskTitle.addEventListener('keydown', e => {
+    if (e.repeat) return;
+    // Safari では変換確定の keydown が compositionend の後に届くことがある。
+    confirmingTitle = isEnterKey(e) && (composingTitle || e.isComposing || e.keyCode === 229);
+  });
+  manualTaskTitle.addEventListener('keyup', e => {
+    if (!isEnterKey(e) || !confirmingTitle) return;
+    confirmingTitle = false;
+    // 変換が終わった場合だけ、確定した文字で同じ Enter を送信に使う。
+    if (!composingTitle) manualTaskForm.requestSubmit();
   });
 
   // 設定
